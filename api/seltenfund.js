@@ -11,19 +11,28 @@
         → {configured, stats:{<id>:{total, counts:{<antwort-id>:n}}}}
    POST /api/seltenfund  {dateKey, promptId, entryId, clientId}
         → {configured, counted, stats:{total, counts}}   (eine Stimme pro Gerät, Tag und Aufgabe)
+   POST /api/seltenfund  {action:"pruefen", dateKey, promptId, answer, clientId}
+        → {configured, ki, ok, entryId, name, reason?}   KI-Prüfung einer Antwort, die nicht in der Liste steht
+          (Gemini, bei Ausfall Groq – siehe api/_ki.js). Braucht Redis, damit jedes Wort nur einmal geprüft wird.
 
    Redis-Schlüssel:
      sf:p:<promptId>                    Hash  <antwort-id> → Anzahl, _total → Summe
-     sf:u:<dateKey>:<promptId>          Set   Geräte-IDs, die heute schon gezählt wurden (läuft ab) */
+     sf:u:<dateKey>:<promptId>          Set   Geräte-IDs, die heute schon gezählt wurden (läuft ab)
+     sf:ki:<kategorie>                  Hash  <suchschlüssel> → {"ok":true|false,"name":…,"quelle":…,"datum":…}
+                                              (KI-Urteile – angenommene Wörter von hier in kategorien.js übernehmen)
+     sf:kq:<dateKey>:<clientId>, sf:kg:<dateKey>   Zähler für die KI-Limits pro Gerät und insgesamt */
 "use strict";
 
 const KATEGORIEN = require("../seltenfund/kategorien.js");
 const createSeltenfund = require("../seltenfund/logik.js");
+const KI = require("./_ki.js");
 const SF = createSeltenfund(KATEGORIEN);
 
 const TOTAL_FIELD = "_total";
 const SEEN_TTL = 3 * 86400;     // Sekunden
 const MAX_IDS = 10;
+const KI_PRO_GERAET = 15;       // KI-Prüfungen pro Gerät und Tag
+const KI_TAGESLIMIT = () => Number(process.env.KI_TAGESLIMIT) || 800;
 
 function redisConfig(){
   const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
@@ -75,6 +84,46 @@ function readBody(req){
   return {};
 }
 
+const clientOk = id => typeof id === "string" && /^[A-Za-z0-9-]{8,64}$/.test(id);
+
+async function kiVerdict(cfg, prompt, text){
+  const raw = (await pipeline(cfg, [["HGET", `sf:ki:${prompt.cat.id}`, SF.keys(text)[0]]]))[0];
+  if(!raw) return null;
+  try{ return JSON.parse(raw); }catch(e){ return null; }
+}
+
+// KI-Prüfung einer Antwort außerhalb der Liste
+async function pruefen(cfg, body, res){
+  const { dateKey, promptId, answer, clientId } = body;
+  const prompt = SF.getPrompt(String(promptId || ""));
+  if(!prompt || !dateOk(dateKey) || !clientOk(clientId)) return res.status(400).json({ error:"ungültige Anfrage" });
+  const text = SF.kiText(answer);
+  if(!text) return res.status(200).json({ configured:!!cfg, ki:true, ok:false, reason:"format" });
+  if(!SF.letterOk(prompt, text)) return res.status(200).json({ configured:!!cfg, ki:true, ok:false, reason:"buchstabe" });
+  const local = SF.match(prompt, text);
+  if(local.ok) return res.status(200).json({ configured:!!cfg, ki:false, ok:true, entryId:local.entry.id, name:local.entry.name });
+  if(!cfg) return res.status(200).json({ configured:false });
+  if(!KI.kiConfigured()) return res.status(200).json({ configured:true, ki:false });
+
+  const cached = await kiVerdict(cfg, prompt, text);
+  const verdict = cached || await (async () => {
+    const qKey = `sf:kq:${dateKey}:${clientId}`, gKey = `sf:kg:${dateKey}`;
+    const [mine, , all] = await pipeline(cfg, [["INCR", qKey], ["EXPIRE", qKey, 2 * 86400], ["INCR", gKey], ["EXPIRE", gKey, 2 * 86400]]);
+    if(Number(mine) > KI_PRO_GERAET || Number(all) > KI_TAGESLIMIT()) return { limit:true };
+    const v = await KI.pruefe(SF.categoryName(prompt.cat), text);
+    if(!v) return null;
+    const stored = { ok:v.ok, name:text, quelle:v.quelle, datum:dateKey };
+    await pipeline(cfg, [["HSET", `sf:ki:${prompt.cat.id}`, SF.keys(text)[0], JSON.stringify(stored)]]);
+    return stored;
+  })();
+
+  if(!verdict) return res.status(200).json({ configured:true, ki:true, ok:null, reason:"fehler" });
+  if(verdict.limit) return res.status(200).json({ configured:true, ki:true, ok:null, reason:"limit" });
+  const name = verdict.ok && verdict.name ? verdict.name : text;
+  return res.status(200).json({ configured:true, ki:true, ok:!!verdict.ok,
+                                entryId:verdict.ok ? SF.kiEntryId(name) : null, name });
+}
+
 module.exports = async function handler(req, res){
   const cfg = redisConfig();
   try{
@@ -94,13 +143,24 @@ module.exports = async function handler(req, res){
 
     if(req.method === "POST"){
       res.setHeader("Cache-Control", "no-store");
-      const { dateKey, promptId, entryId, clientId } = readBody(req);
+      const body = readBody(req);
+      if(body.action === "pruefen") return await pruefen(cfg, body, res);
+
+      const { dateKey, promptId, entryId, clientId } = body;
       const prompt = SF.getPrompt(String(promptId || ""));
-      if(!prompt || !SF.isValidEntry(prompt, String(entryId || "")) || !dateOk(dateKey)
-         || typeof clientId !== "string" || !/^[A-Za-z0-9-]{8,64}$/.test(clientId)){
+      const ki = SF.isKiId(entryId);
+      if(!prompt || !(ki || SF.isValidEntry(prompt, String(entryId || ""))) || !dateOk(dateKey) || !clientOk(clientId)){
         return res.status(400).json({ error:"ungültige Anfrage" });
       }
       if(!cfg) return res.status(200).json({ configured:false });
+      if(ki){
+        // nur Wörter zählen, die die KI vorher angenommen hat und die zum Buchstaben passen
+        const field = entryId.slice(3);
+        const raw = (await pipeline(cfg, [["HGET", `sf:ki:${prompt.cat.id}`, field]]))[0];
+        let v = null;
+        try{ v = raw && JSON.parse(raw); }catch(e){}
+        if(!v || !v.ok || !SF.letterOk(prompt, v.name)) return res.status(400).json({ error:"Antwort nicht geprüft" });
+      }
 
       const seenKey = `sf:u:${dateKey}:${prompt.id}`;
       const hashKey = `sf:p:${prompt.id}`;

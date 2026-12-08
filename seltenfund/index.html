@@ -207,7 +207,7 @@
     <ul>
       <li>Pro Aufgabe zählt <strong>eine</strong> gültige Antwort.</li>
       <li><strong>Je seltener</strong> deine Antwort, desto mehr Punkte – bis zu 100. Wer „Hund“ sagt, sagt, was alle sagen.</li>
-      <li>Tippfehler, Mehrzahl und Umlaute ohne Punkte werden meist erkannt. Nach drei ungültigen Versuchen gibt es 0 Punkte – du kannst auch passen.</li>
+      <li>Tippfehler, Mehrzahl und Umlaute ohne Punkte werden meist erkannt. Steht ein Wort nicht in der Liste, prüft es eine KI – solche Funde bringen höchstens „Selten“. Nach drei ungültigen Versuchen gibt es 0 Punkte – du kannst auch passen.</li>
     </ul>
     <div class="tiers" id="tierLegend"></div>
     <p>Wie selten eine Antwort ist, ergibt sich aus den Antworten aller Spieler. Solange es dafür noch zu wenige gibt, wird geschätzt. Gezählt wird anonym – nur die Antwort und eine zufällige Geräte-Kennung, damit niemand doppelt zählt.</p>
@@ -287,10 +287,10 @@ function puzzleNumber(dateKey){
 
 /* ================= Server (optional) =================
    Ohne Server (z. B. lokal mit `npx serve .`) liefern diese Funktionen null – dann wird geschätzt. */
-async function api(url, opts){
+async function api(url, opts, timeoutMs){
   try{
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 4000);
+    const timer = setTimeout(() => ctl.abort(), timeoutMs || 4000);
     const r = await fetch(url, Object.assign({ signal:ctl.signal }, opts));
     clearTimeout(timer);
     if(!r.ok) return null;
@@ -301,6 +301,17 @@ async function api(url, opts){
 async function fetchStats(ids){
   const j = await api(`${API}?ids=${encodeURIComponent(ids.join(","))}`);
   return j ? j.stats : null;
+}
+// KI-Prüfung für Wörter, die nicht in der Liste stehen (nur mit Server + KI-Schlüssel, sonst null)
+let kiAvailable = true;
+async function kiCheck(promptId, answer){
+  const j = await api(API, {
+    method:"POST",
+    headers:{ "Content-Type":"application/json" },
+    body:JSON.stringify({ action:"pruefen", dateKey:state.dateKey, promptId, answer, clientId:clientId() }),
+  }, 12000);
+  if(!j || (j.ki === false && !j.entryId)){ kiAvailable = false; return null; }
+  return j;
 }
 async function sendAnswer(promptId, entryId){
   const j = await api(API, {
@@ -344,7 +355,26 @@ function persist(){
 async function submit(input){
   if(busy || state.done || state.revealing) return;
   const prompt = prompts()[state.answers.length];
-  const r = SF.match(prompt, input);
+  let r = SF.match(prompt, input), kiNo = false;
+  // nicht in der Liste: KI fragen (falls eingerichtet)
+  const kiWord = SF.kiText(input);
+  if(!r.ok && r.reason === "unbekannt" && kiAvailable && kiWord){
+    if(!SF.letterOk(prompt, kiWord)) r = { ok:false, reason:"buchstabe", entry:{ name:kiWord } };
+    else{
+      busy = true; pending = input; message = "Unbekanntes Wort – die KI prüft …";
+      render();
+      const v = await kiCheck(prompt.id, input);
+      busy = false; pending = ""; message = "";
+      if(v && v.ok && v.entryId) r = { ok:true, entry:{ id:v.entryId, name:v.name }, ki:true };
+      else if(v && v.ok === null){
+        message = v.reason === "limit" ? "Die KI-Prüfung ist für heute aufgebraucht – nimm ein anderes Wort."
+                                       : "Die KI konnte das gerade nicht prüfen – versuch es nochmal oder nimm ein anderes Wort.";
+        render();
+        return;
+      }
+      else if(v) kiNo = true;
+    }
+  }
   if(!r.ok){
     if(r.reason === "leer") return;
     state.fails++;
@@ -352,6 +382,7 @@ async function submit(input){
     if(left <= 0){ record({ input, skipped:true, failed:true }); return; }
     message = (r.reason === "buchstabe"
       ? `„${r.entry.name}“ fängt nicht mit ${prompt.letter} an.`
+      : kiNo ? `„${input.trim()}“ zählt hier nicht – auch die KI-Prüfung sagt nein.`
       : `„${input.trim()}“ kenne ich hier nicht.`) + ` Noch ${left} ${left === 1 ? "Versuch" : "Versuche"}.`;
     shakeIt = true;
     persist();
@@ -369,7 +400,7 @@ async function submit(input){
   busy = false;
   pending = "";
   record({ input:input.trim(), entryId:r.entry.id, name:r.entry.name, points:rar.points,
-           same:rar.same, others:rar.others, real:rar.real, hadStats:!!stats });
+           same:rar.same, others:rar.others, real:rar.real, hadStats:!!stats, ki:!!r.ki });
 }
 function record(a){
   if(a.skipped) Object.assign(a, { points:0 });
@@ -418,9 +449,11 @@ function askHtml(p){
 // Satz unter den Punkten: echte Anteile oder Schätzung
 function whyHtml(a, p){
   if(a.skipped) return a.failed ? "Keine gültige Antwort gefunden." : "Gepasst.";
+  const kiNote = a.ki ? `<span class="est">Steht noch nicht in der Liste – von der KI geprüft. Bis zur Aufnahme höchstens ${SF.KI_MAX} Punkte.</span>` : "";
+  if(a.ki && !a.real) return `Ein seltener Fund außerhalb der Liste.${kiNote}`;
   if(a.real){
-    if(a.same === 0) return `Von ${nf(a.others)} anderen hat das noch niemand genannt.`;
-    return `${pct(a.same / a.others)} der anderen haben das auch genannt <span class="est">${nf(a.same)} von ${nf(a.others)}</span>`;
+    if(a.same === 0) return `Von ${nf(a.others)} anderen hat das noch niemand genannt.${kiNote}`;
+    return `${pct(a.same / a.others)} der anderen haben das auch genannt <span class="est">${nf(a.same)} von ${nf(a.others)}</span>${kiNote}`;
   }
   const r = SF.rarity(p, a.entryId, null, false);
   const n = 1 / r.p;

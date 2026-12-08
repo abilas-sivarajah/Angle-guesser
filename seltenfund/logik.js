@@ -17,6 +17,9 @@
   const PRIOR = 20;           // so viele „Stimmen“ ist die Startschätzung wert, bis echte Antworten sie ablösen
   const P_MIN = 1 / 1000;     // Anteil, ab dem es die vollen 100 Punkte gibt (1 von 1000)
   const REAL_FROM = 20;       // ab so vielen anderen Antworten werden echte Prozente angezeigt
+  const KI_PREFIX = "ki_";    // Antwort-IDs, die nicht in der Liste stehen, aber von der KI angenommen wurden
+  const KI_EST = 1 / 2000;    // Startschätzung für solche Antworten
+  const KI_MAX = 69;          // höchstens „Selten“, bis die Antwort in kategorien.js steht (gegen Wort-Fischen)
 
   const TIERS = [
     { min:88, name:"Legendär",     cls:"t4", emoji:"🟨" },
@@ -170,6 +173,20 @@
     return { ok:true, entry:hit.e, term:hit.term, fuzzy };
   }
 
+  /* ================= KI-Prüfung (Antworten außerhalb der Liste) ================= */
+  // Nur Begriffe, die wie ein Wort aussehen, gehen an die KI: Buchstaben, Leerzeichen, Bindestrich, Apostroph, max. 3 Wörter.
+  function kiText(input){
+    const t = String(input || "").trim().replace(/\s+/g, " ").replace(ARTICLE, "");
+    if(t.length < 2 || t.length > 40 || !/^[A-Za-zÀ-ÖØ-öø-ÿß' -]+$/.test(t) || !/[A-Za-zÀ-ÖØ-öø-ÿß]{2}/.test(t)) return null;
+    if(t.split(" ").length > 3) return null;   // höchstens drei Wörter – Sätze und Anweisungen gehen nicht an die KI
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  }
+  const kiEntryId = text => KI_PREFIX + keys(text)[0];
+  const isKiId = id => typeof id === "string" && id.startsWith(KI_PREFIX) && /^ki_[a-z0-9]{2,60}$/.test(id);
+  const letterOk = (prompt, text) => !prompt.letter || initial(text) === prompt.letter;
+  // „ein Tier“ → „Tier“, „eine deutsche Stadt“ → „deutsche Stadt“
+  const categoryName = cat => cat.noun.replace(/^(ein|eine|einen)\s+/, "");
+
   /* ================= Seltenheit & Punkte ================= */
   const estCache = new Map();
   // Startschätzung: Anteil je Antwort aus der Reihenfolge in der Liste (Zipf-Verteilung)
@@ -186,7 +203,8 @@
 
   // stats: {total, counts:{entryId:n}} vom Server oder null; includesSelf: eigene Antwort steckt schon drin
   function rarity(prompt, entryId, stats, includesSelf){
-    const est = estimate(prompt).get(entryId) || 0;
+    const ki = isKiId(entryId);
+    const est = ki ? KI_EST : (estimate(prompt).get(entryId) || 0);
     let same = 0, others = 0;
     if(stats){
       same = (stats.counts && stats.counts[entryId]) || 0;
@@ -194,8 +212,8 @@
       if(includesSelf){ same = Math.max(0, same - 1); others = Math.max(0, others - 1); }
     }
     const p = (same + PRIOR * est) / (others + PRIOR);
-    const points = pointsFor(p);
-    return { p, points, tier:tierFor(points), same, others, real:others >= REAL_FROM };
+    const points = ki ? Math.min(KI_MAX, pointsFor(p)) : pointsFor(p);
+    return { p, points, tier:tierFor(points), same, others, real:others >= REAL_FROM, ki };
   }
 
   // häufigste Antworten – echte Zahlen, sobald genug da sind, sonst die Schätzung
@@ -221,5 +239,6 @@
     allPrompts:() => Array.from(PROMPTS.values()),
     isValidEntry:(prompt, entryId) => !!prompt && prompt.validIds.has(entryId),
     estimate, rarity, pointsFor, tierFor, topAnswers, rareOptions, hashStr, mulberry32,
+    kiText, kiEntryId, isKiId, letterOk, categoryName, initial, KI_MAX,
   };
 });

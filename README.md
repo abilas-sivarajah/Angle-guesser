@@ -205,7 +205,9 @@ seltenfund/index.html         Spiel
 seltenfund/kategorien.js      15 Kategorien mit gültigen Antworten und Aliasen (Browser + Node)
 seltenfund/logik.js           Antworten erkennen, Tagesaufgaben, Seltenheit und Punkte (Browser + Node)
 seltenfund/tools/wikidata.mjs Antwortlisten aus Wikidata ziehen
-api/seltenfund.js             optionale Vercel Function: zählt Antworten in Upstash Redis
+seltenfund/tools/ki-funde.mjs von der KI angenommene Wörter auflisten (zum Übernehmen in die Listen)
+api/seltenfund.js             optionale Vercel Function: zählt Antworten in Upstash Redis, KI-Prüfung
+api/_ki.js                    KI-Anbindung (Gemini, Groq als Ersatz) – kein eigener Endpunkt
 ```
 
 - **Antworten erkennen**: Groß-/Kleinschreibung, Artikel („der Hund“), ä/ae/a, ß/ss, Bindestriche und
@@ -235,6 +237,43 @@ Ohne Datenbank läuft SELTENFUND komplett im Browser und rechnet nur mit der Sch
 Gespeichert werden nur Zählerstände pro Aufgabe und Antwort sowie eine zufällige Geräte-Kennung (3 Tage), damit
 jedes Gerät pro Tag und Aufgabe nur einmal zählt. Namen oder IP-Adressen speichert die Funktion nicht. Einen
 echten Schutz gegen gezieltes Fälschen gibt es nicht – für ein Freizeitspiel reicht das.
+
+### KI-Prüfung für Wörter außerhalb der Liste (optional)
+
+Steht eine Antwort nicht in `kategorien.js`, kann eine KI entscheiden, ob sie trotzdem zählt („Ist ‚Bergfink‘ ein
+Tier? JA/NEIN“). Zuerst wird **Google Gemini** gefragt; liefert es keine klare Antwort (kein Schlüssel, Limit
+erreicht, Fehler, länger als 6 Sekunden), springt **Groq** ein. Beide haben eine kostenlose Stufe.
+
+1. Redis muss eingerichtet sein (siehe oben) – dort wird jedes Urteil gespeichert, damit jedes Wort nur **einmal**
+   geprüft wird und alle Spieler dieselbe Entscheidung bekommen.
+2. Schlüssel anlegen: Gemini in [Google AI Studio](https://aistudio.google.com/apikey), Groq in der
+   [Groq Console](https://console.groq.com/keys). Es reicht auch einer von beiden.
+3. In Vercel unter *Settings → Environment Variables* eintragen und neu deployen:
+
+| Variable | Pflicht | Bedeutung |
+|---|---|---|
+| `GEMINI_API_KEY` | eine von beiden | Schlüssel für Gemini (wird zuerst gefragt) |
+| `GROQ_API_KEY` | eine von beiden | Schlüssel für Groq (Ersatz) |
+| `GEMINI_MODEL` | nein | Standard `gemini-flash-lite-latest` |
+| `GROQ_MODEL` | nein | Standard `openai/gpt-oss-120b` |
+| `KI_TAGESLIMIT` | nein | höchstens so viele KI-Prüfungen pro Tag insgesamt, Standard 800 |
+
+Regeln, damit das nicht ausgenutzt wird:
+- Nur Begriffe mit Buchstaben, Leerzeichen, Bindestrich oder Apostroph, 2–40 Zeichen, höchstens drei Wörter gehen
+  an die KI; der Anfangsbuchstabe wird vorher geprüft. Die KI darf nur JA oder NEIN antworten.
+- Pro Gerät höchstens 15 KI-Prüfungen am Tag, insgesamt `KI_TAGESLIMIT`.
+- KI-Funde bringen **höchstens 69 Punkte** („Selten“), bis sie in `kategorien.js` stehen – sonst lohnt es sich,
+  nach exotischen Wörtern zu suchen, die die KI gerade noch durchwinkt.
+
+Angenommene Wörter sammelt das Skript ein (Zugangsdaten mit `vercel env pull .env.local` holen):
+
+```bash
+node --env-file=.env.local seltenfund/tools/ki-funde.mjs          # angenommen, mit Anzahl Nennungen
+node --env-file=.env.local seltenfund/tools/ki-funde.mjs --nein   # abgelehnt
+```
+
+Gute Funde dann in `kategorien.js` einsortieren – ab dann zählen sie normal. Hinweis: Die eingegebenen Wörter gehen
+an Google bzw. Groq; in der kostenlosen Stufe können Anbieter sie zur Verbesserung ihrer Dienste nutzen.
 
 ### Kategorien pflegen
 
