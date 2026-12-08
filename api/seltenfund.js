@@ -31,7 +31,7 @@ const SF = createSeltenfund(KATEGORIEN);
 const TOTAL_FIELD = "_total";
 const SEEN_TTL = 3 * 86400;     // Sekunden
 const MAX_IDS = 10;
-const KI_PRO_GERAET = 15;       // KI-Prüfungen pro Gerät und Tag
+const KI_PRO_GERAET = 30;       // KI-Prüfungen pro Gerät und Tag
 const KI_TAGESLIMIT = () => Number(process.env.KI_TAGESLIMIT) || 800;
 
 function redisConfig(){

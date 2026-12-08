@@ -261,7 +261,7 @@ erreicht, Fehler, länger als 6 Sekunden), springt **Groq** ein. Beide haben ein
 Regeln, damit das nicht ausgenutzt wird:
 - Nur Begriffe mit Buchstaben, Leerzeichen, Bindestrich oder Apostroph, 2–40 Zeichen, höchstens drei Wörter gehen
   an die KI; der Anfangsbuchstabe wird vorher geprüft. Die KI darf nur JA oder NEIN antworten.
-- Pro Gerät höchstens 15 KI-Prüfungen am Tag, insgesamt `KI_TAGESLIMIT`.
+- Pro Gerät höchstens 30 KI-Prüfungen am Tag, insgesamt `KI_TAGESLIMIT`.
 - KI-Funde bringen **höchstens 69 Punkte** („Selten“), bis sie in `kategorien.js` stehen – sonst lohnt es sich,
   nach exotischen Wörtern zu suchen, die die KI gerade noch durchwinkt.
 
