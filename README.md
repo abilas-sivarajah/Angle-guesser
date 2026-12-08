@@ -205,7 +205,10 @@ seltenfund/index.html         Spiel
 seltenfund/kategorien.js      15 Kategorien mit gültigen Antworten und Aliasen (Browser + Node)
 seltenfund/logik.js           Antworten erkennen, Tagesaufgaben, Seltenheit und Punkte (Browser + Node)
 seltenfund/tools/wikidata.mjs Antwortlisten aus Wikidata ziehen
-api/seltenfund.js             optionale Vercel Function: zählt Antworten in Upstash Redis
+seltenfund/tools/ki-funde.mjs von der KI angenommene Wörter auflisten (zum Übernehmen in die Listen)
+api/seltenfund.js             optionale Vercel Function: zählt Antworten in Upstash Redis, KI-Prüfung
+api/_ki.js                    KI-Anbindung (Gemini, Groq als Ersatz) – kein eigener Endpunkt
+api/_redis.js                 Redis-Zugang (Upstash REST oder REDIS_URL) – kein eigener Endpunkt
 ```
 
 - **Antworten erkennen**: Groß-/Kleinschreibung, Artikel („der Hund“), ä/ae/a, ß/ss, Bindestriche und
@@ -213,7 +216,8 @@ api/seltenfund.js             optionale Vercel Function: zählt Antworten in Ups
   kleine Tippfehler ab fünf Buchstaben auch. Aliase stehen mit `|` in der Liste („Orange|Apfelsine“) und zählen
   als dieselbe Antwort.
 - **Tagesaufgaben**: aus dem Datum abgeleitet, sieben verschiedene Kategorien, etwa 60 % mit Anfangsbuchstaben.
-  Einen Buchstaben gibt es nur, wenn mindestens acht Antworten dazu passen.
+  Einen Buchstaben gibt es nur, wenn mindestens acht Antworten dazu passen. Neue Antworten verschieben die
+  Tagesaufgaben nicht; nur eine neue Kategorie (oder ein Buchstabe, der dadurch erstmals acht Antworten hat) ändert sie.
 - **Seltenheit**: Anteil der Spieler, die bei dieser Aufgabe dasselbe genannt haben – über alle Tage hinweg.
   Punkte = 100 · ln(1/Anteil) / ln(1000), also 100 ab „1 von 1000“. Solange es wenige Antworten gibt, mischt
   `logik.js` eine **Schätzung** hinzu: Die Reihenfolge in `kategorien.js` (häufigste zuerst) wird als
@@ -226,14 +230,55 @@ Ohne Datenbank läuft SELTENFUND komplett im Browser und rechnet nur mit der Sch
 `npx serve .`. Für echte Häufigkeiten:
 
 1. Im Vercel-Projekt unter **Storage** (oder im [Marketplace](https://vercel.com/marketplace?category=storage&search=redis))
-   **Upstash Redis** anlegen und mit dem Projekt verbinden. Der kostenlose Tarif reicht.
-2. Die Integration setzt `KV_REST_API_URL` und `KV_REST_API_TOKEN` (alternativ gehen
-   `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`).
+   eine Redis-Datenbank anlegen und mit dem Projekt verbinden. Beide kostenlosen Angebote funktionieren:
+   - **Redis** (offiziell, setzt `REDIS_URL`) – Achtung: Im Free-Tarif ohne Persistenz, bei einem Neustart der
+     Datenbank können Zähler und KI-Urteile verloren gehen.
+   - **Upstash for Redis** (setzt `KV_REST_API_URL` und `KV_REST_API_TOKEN`; alternativ
+     `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`, z. B. bei einer Datenbank direkt von upstash.com).
+   Die Verbindung steckt in `api/_redis.js` und braucht keine npm-Pakete.
+2. Region der Datenbank am besten Frankfurt (`fra1`) – dort laufen laut `vercel.json` auch die Funktionen.
 3. Neu deployen. Ob es läuft: `/api/seltenfund?ids=tiere` zeigt dann `"configured":true`.
 
 Gespeichert werden nur Zählerstände pro Aufgabe und Antwort sowie eine zufällige Geräte-Kennung (3 Tage), damit
 jedes Gerät pro Tag und Aufgabe nur einmal zählt. Namen oder IP-Adressen speichert die Funktion nicht. Einen
 echten Schutz gegen gezieltes Fälschen gibt es nicht – für ein Freizeitspiel reicht das.
+
+### KI-Prüfung für Wörter außerhalb der Liste (optional)
+
+Steht eine Antwort nicht in `kategorien.js`, kann eine KI entscheiden, ob sie trotzdem zählt („Ist ‚Bergfink‘ ein
+Tier? JA/NEIN“). Zuerst wird **Google Gemini** gefragt; liefert es keine klare Antwort (kein Schlüssel, Limit
+erreicht, Fehler, länger als 6 Sekunden), springt **Groq** ein. Beide haben eine kostenlose Stufe.
+
+1. Redis muss eingerichtet sein (siehe oben) – dort wird jedes Urteil gespeichert, damit jedes Wort nur **einmal**
+   geprüft wird und alle Spieler dieselbe Entscheidung bekommen.
+2. Schlüssel anlegen: Gemini in [Google AI Studio](https://aistudio.google.com/apikey), Groq in der
+   [Groq Console](https://console.groq.com/keys). Es reicht auch einer von beiden.
+3. In Vercel unter *Settings → Environment Variables* eintragen und neu deployen:
+
+| Variable | Pflicht | Bedeutung |
+|---|---|---|
+| `GEMINI_API_KEY` | eine von beiden | Schlüssel für Gemini (wird zuerst gefragt) |
+| `GROQ_API_KEY` | eine von beiden | Schlüssel für Groq (Ersatz) |
+| `GEMINI_MODEL` | nein | Standard `gemini-flash-lite-latest` |
+| `GROQ_MODEL` | nein | Standard `openai/gpt-oss-120b` |
+| `KI_TAGESLIMIT` | nein | höchstens so viele KI-Prüfungen pro Tag insgesamt, Standard 800 |
+
+Regeln, damit das nicht ausgenutzt wird:
+- Nur Begriffe mit Buchstaben, Leerzeichen, Bindestrich oder Apostroph, 2–40 Zeichen, höchstens drei Wörter gehen
+  an die KI; der Anfangsbuchstabe wird vorher geprüft. Die KI darf nur JA oder NEIN antworten.
+- Pro Gerät höchstens 30 KI-Prüfungen am Tag, insgesamt `KI_TAGESLIMIT`.
+- KI-Funde bringen **höchstens 69 Punkte** („Selten“), bis sie in `kategorien.js` stehen – sonst lohnt es sich,
+  nach exotischen Wörtern zu suchen, die die KI gerade noch durchwinkt.
+
+Angenommene Wörter sammelt das Skript ein (Zugangsdaten mit `vercel env pull .env.local` holen):
+
+```bash
+node --env-file=.env.local seltenfund/tools/ki-funde.mjs          # angenommen, mit Anzahl Nennungen
+node --env-file=.env.local seltenfund/tools/ki-funde.mjs --nein   # abgelehnt
+```
+
+Gute Funde dann in `kategorien.js` einsortieren – ab dann zählen sie normal. Hinweis: Die eingegebenen Wörter gehen
+an Google bzw. Groq; in der kostenlosen Stufe können Anbieter sie zur Verbesserung ihrer Dienste nutzen.
 
 ### Kategorien pflegen
 
