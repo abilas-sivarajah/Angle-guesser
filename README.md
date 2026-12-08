@@ -293,7 +293,7 @@ an Google bzw. Groq; in der kostenlosen Stufe können Anbieter sie zur Verbesser
 ### Wortvorschläge beim Tippen
 
 Ab zwei Buchstaben zeigt das Eingabefeld bis zu sechs Vervollständigungen des gerade getippten Worts
-(↑/↓ wählen, Enter schickt ab, Esc schließt, Klick übernimmt). Das Dropdown steckt in `/suggest.js` (auch von
+(↑/↓ wählen, Tab übernimmt den markierten bzw. ersten Vorschlag, Enter schickt ab, Esc schließt, Klick übernimmt). Das Dropdown steckt in `/suggest.js` (auch von
 CONTEXTO genutzt). Die Wörter kommen von der **Google-Autovervollständigung**: `api/suggest.js` fragt `suggestqueries.google.com` (der Browser darf das wegen CORS nicht direkt) und macht aus
 Googles Suchphrasen („giraffe größe“) nur das vervollständigte Wort („Giraffe“). Gleiche Anfragen liefert der
 Vercel-Cache einen Tag lang, ohne Google erneut zu fragen.

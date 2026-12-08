@@ -470,6 +470,12 @@ el("guessInput").addEventListener("keydown", e => {
   if(e.key === "ArrowDown" && sugg.length){ e.preventDefault(); hl = (hl + 1) % sugg.length; renderSuggest(); }
   else if(e.key === "ArrowUp" && sugg.length){ e.preventDefault(); hl = (hl - 1 + sugg.length) % sugg.length; renderSuggest(); }
   else if(e.key === "Enter"){ e.preventDefault(); submit(); }
+  else if(e.key === "Tab" && !e.shiftKey && sugg.length){
+    // Tab übernimmt den markierten Vorschlag ins Feld, Enter tippt ihn dann ein
+    e.preventDefault();
+    el("guessInput").value = sugg[hl].name;
+    hideSuggest();
+  }
   else if(e.key === "Escape"){ hideSuggest(); }
 });
 el("suggest").addEventListener("mousedown", e => {

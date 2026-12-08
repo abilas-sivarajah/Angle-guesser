@@ -2,7 +2,7 @@
 
    Holt Vervollständigungen des getippten Worts von /api/suggest (Google-Autovervollständigung) und zeigt sie
    als Liste unter dem Eingabefeld. ↑/↓ wählt aus und schreibt den Vorschlag ins Feld, Enter schickt wie gewohnt
-   ab, Esc schließt, Klick übernimmt. Ohne Server oder wenn Google nicht antwortet, bleibt die Liste zu – oder
+   ab, Tab übernimmt den markierten (sonst den ersten) Vorschlag, Esc schließt, Klick übernimmt. Ohne Server oder wenn Google nicht antwortet, bleibt die Liste zu – oder
    zeigt, was `prepare` aus eigenen Daten liefert.
 
    const s = createSuggest({
@@ -110,6 +110,7 @@ function createSuggest(opts){
     if(e.key === "ArrowDown"){ e.preventDefault(); move(1); }
     else if(e.key === "ArrowUp"){ e.preventDefault(); move(-1); }
     else if(e.key === "Escape"){ e.preventDefault(); input.value = typed; close(); }
+    else if(e.key === "Tab" && !e.shiftKey){ e.preventDefault(); pick(sel >= 0 ? sel : 0); }   // markierten oder ersten übernehmen
   }
   function attach(inp, ul){
     close();
