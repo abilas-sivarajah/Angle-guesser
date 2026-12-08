@@ -1,7 +1,7 @@
 # Tägliche Rätsel
 
 Fünfzehn kleine tägliche Rätsel als statische Website – keine Build-Tools, kein Server-Code
-(einzige Ausnahme: eine optionale Funktion für SELTENFUND, siehe unten).
+(einzige Ausnahme: zwei optionale Funktionen für SELTENFUND, siehe unten).
 Jedes Spiel steckt in einem eigenen Ordner und ist eine einzelne HTML-Datei.
 
 | Pfad | Spiel | Kurz |
@@ -67,8 +67,8 @@ Ein Doppelklick auf eine HTML-Datei reicht nicht: Über `file://` funktionieren 
 ## Auf Vercel deployen
 
 Das Projekt ist ein reines Static Site – kein Build-Step nötig. `vercel.json` ist bereits konfiguriert.
-Die einzige Server-Funktion (`api/seltenfund.js`) erkennt Vercel von selbst; ohne Datenbank bleibt sie
-untätig (siehe SELTENFUND).
+Die Server-Funktionen (`api/seltenfund.js`, `api/suggest.js`) erkennt Vercel von selbst; ohne Datenbank bleibt
+`api/seltenfund.js` untätig (siehe SELTENFUND).
 
 ### Variante A: Vercel CLI (schnellster Weg)
 
@@ -209,6 +209,7 @@ seltenfund/tools/ki-funde.mjs von der KI angenommene Wörter auflisten (zum Übe
 api/seltenfund.js             optionale Vercel Function: zählt Antworten in Upstash Redis, KI-Prüfung
 api/_ki.js                    KI-Anbindung (Gemini, Groq als Ersatz) – kein eigener Endpunkt
 api/_redis.js                 Redis-Zugang (Upstash REST oder REDIS_URL) – kein eigener Endpunkt
+api/suggest.js                Wortvorschläge beim Tippen über die Google-Autovervollständigung
 ```
 
 - **Antworten erkennen**: Groß-/Kleinschreibung, Artikel („der Hund“), ä/ae/a, ß/ss, Bindestriche und
@@ -279,6 +280,20 @@ node --env-file=.env.local seltenfund/tools/ki-funde.mjs --nein   # abgelehnt
 
 Gute Funde dann in `kategorien.js` einsortieren – ab dann zählen sie normal. Hinweis: Die eingegebenen Wörter gehen
 an Google bzw. Groq; in der kostenlosen Stufe können Anbieter sie zur Verbesserung ihrer Dienste nutzen.
+
+### Wortvorschläge beim Tippen
+
+Ab zwei Buchstaben zeigt das Eingabefeld bis zu sechs Vervollständigungen des gerade getippten Worts
+(↑/↓ wählen, Enter schickt ab, Esc schließt, Klick übernimmt). Sie kommen von der **Google-Autovervollständigung**:
+`api/suggest.js` fragt `suggestqueries.google.com` (der Browser darf das wegen CORS nicht direkt) und macht aus
+Googles Suchphrasen („giraffe größe“) nur das vervollständigte Wort („Giraffe“). Gleiche Anfragen liefert der
+Vercel-Cache einen Tag lang, ohne Google erneut zu fragen.
+
+- Das ist **kein offizielles API** – Google kann es jederzeit ändern, drosseln oder sperren. Dann liefert die
+  Funktion eine leere Liste und das Spiel läuft ohne Vorschläge weiter. Lokal mit `npx serve .` gibt es keine.
+- Die Vorschläge kennen die Kategorie nicht und sagen nichts darüber, ob ein Wort zählt.
+- Datenschutz: Was Spieler tippen, geht über Vercel an Google (ohne IP-Adresse des Spielers).
+- Abschalten: in `seltenfund/index.html` die Zeile `suggest.attach(…)` entfernen.
 
 ### Kategorien pflegen
 
