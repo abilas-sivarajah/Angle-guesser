@@ -213,7 +213,8 @@ api/seltenfund.js             optionale Vercel Function: zählt Antworten in Ups
   kleine Tippfehler ab fünf Buchstaben auch. Aliase stehen mit `|` in der Liste („Orange|Apfelsine“) und zählen
   als dieselbe Antwort.
 - **Tagesaufgaben**: aus dem Datum abgeleitet, sieben verschiedene Kategorien, etwa 60 % mit Anfangsbuchstaben.
-  Einen Buchstaben gibt es nur, wenn mindestens acht Antworten dazu passen.
+  Einen Buchstaben gibt es nur, wenn mindestens acht Antworten dazu passen. Neue Antworten verschieben die
+  Tagesaufgaben nicht; nur eine neue Kategorie (oder ein Buchstabe, der dadurch erstmals acht Antworten hat) ändert sie.
 - **Seltenheit**: Anteil der Spieler, die bei dieser Aufgabe dasselbe genannt haben – über alle Tage hinweg.
   Punkte = 100 · ln(1/Anteil) / ln(1000), also 100 ab „1 von 1000“. Solange es wenige Antworten gibt, mischt
   `logik.js` eine **Schätzung** hinzu: Die Reihenfolge in `kategorien.js` (häufigste zuerst) wird als

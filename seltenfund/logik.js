@@ -118,12 +118,18 @@
     }
     return arr;
   }
-  // sieben Aufgaben aus sieben verschiedenen Kategorien
+  // sieben Aufgaben aus sieben verschiedenen Kategorien.
+  // Pro Kategorie wird immer gleich viel Zufall verbraucht und das ganze Alphabet gemischt; genommen wird der
+  // erste Buchstabe, der genug Antworten hat. So verschieben neue Antworten in kategorien.js die Tagesaufgaben
+  // (fast) nie – nur eine neue Kategorie ändert die Auswahl.
+  const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
   function pickPrompts(rnd){
     return shuffle(CATS.slice(), rnd).slice(0, PROMPTS_PER_DAY).map(cat => {
-      const ls = cat.letterPrompts;
-      if(ls.length && rnd() < LETTER_SHARE) return ls[Math.floor(rnd() * ls.length)];
-      return cat.base;
+      const wantLetter = rnd() < LETTER_SHARE;
+      const order = shuffle(ALPHABET.slice(), rnd);
+      if(!wantLetter) return cat.base;
+      const L = order.find(l => cat.letterPrompts.some(p => p.letter === l));
+      return L ? PROMPTS.get(`${cat.id}-${L}`) : cat.base;
     });
   }
   const dailyPrompts = dateKey => pickPrompts(mulberry32(hashStr("seltenfund-" + dateKey)));
