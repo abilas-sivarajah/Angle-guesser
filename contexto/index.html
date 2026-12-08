@@ -67,6 +67,18 @@
   }
   #guessInput:focus{outline:none;border-color:var(--accent)}
   #guessInput:disabled{opacity:.45}
+  /* Wortvorschläge (Google + eigener Wortschatz, siehe /suggest.js) */
+  .ac{position:relative;flex:1;min-width:0;display:flex}
+  .ac #guessInput{width:100%}
+  .sugg{
+    position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:10;margin:0;padding:4px 0;list-style:none;
+    background:var(--panel-2);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #00000080;
+    text-align:left;overflow:hidden;
+  }
+  .sugg[hidden]{display:none}
+  .sugg li{padding:9px 13px;font-size:16px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sugg li b{font-weight:400;color:var(--muted)}
+  .sugg li.on,.sugg li:hover{background:#ffffff14}
   .btn{
     background:var(--panel-2);border:1px solid var(--line);color:var(--text);
     border-radius:10px;padding:11px 16px;font-size:15px;font-family:inherit;cursor:pointer;white-space:nowrap;
@@ -200,8 +212,12 @@
   </div>
 
   <div class="inputrow">
-    <input id="guessInput" type="text" placeholder="Loading…" autocomplete="off" autocapitalize="none"
-           autocorrect="off" spellcheck="false" enterkeyhint="send" maxlength="40" disabled>
+    <div class="ac">
+      <input id="guessInput" type="text" placeholder="Loading…" autocomplete="off" autocapitalize="none"
+             autocorrect="off" spellcheck="false" enterkeyhint="send" maxlength="40" disabled
+             role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggList">
+      <ul class="sugg" id="suggList" role="listbox" hidden></ul>
+    </div>
     <button id="btnGuess" class="btn" disabled>Guess</button>
   </div>
 
@@ -294,6 +310,7 @@
 
 <div class="toast" id="toast"></div>
 
+<script src="/suggest.js"></script>
 <script>
 "use strict";
 
@@ -382,6 +399,33 @@ function lookup(word){
   const f = vocab.forms[word];
   return f === undefined ? null : vocab.words[f];
 }
+
+/* ================= Wortvorschläge =================
+   Google (englisch) über /suggest.js und api/suggest.js. Gezeigt werden nur Wörter, die das Spiel kennt:
+   keine Eigennamen, keine Stoppwörter, nichts schon Geratene. Fehlt etwas, füllt der eigene Wortschatz auf
+   (häufigste Wörter zuerst) – so gibt es auch ohne Google Vorschläge. */
+const suggest = createSuggest({
+  lang:"en",
+  prepare:(q, google) => {
+    if(!vocab || !cur) return [];
+    const p = normalize(q);
+    if(!/^[a-z]+$/.test(p)) return [];
+    const guessed = new Set(cur.st.g.map(x => x.w));
+    const out = [], bases = new Set();
+    const add = w => {
+      const base = !stopSet.has(w) && lookup(w);
+      if(!base || guessed.has(base) || bases.has(base) || w === p) return;
+      bases.add(base);
+      out.push(w);
+    };
+    google.map(normalize).filter(w => /^[a-z]+$/.test(w) && w.startsWith(p)).forEach(add);
+    for(let i = 0; i < vocab.words.length && out.length < 6; i++){
+      if(vocab.words[i].startsWith(p)) add(vocab.words[i]);
+    }
+    return out;
+  },
+  format:(q, w) => q + w.slice(q.length).toLowerCase(),
+});
 
 /* ================= UI-Helfer ================= */
 const el = id => document.getElementById(id);
@@ -517,6 +561,7 @@ function flashRow(word){
 function submitGuess(){
   if(!cur || cur.st.done) return;
   const input = el("guessInput");
+  suggest.close();
   const raw = normalize(input.value);
   if(!raw) return;
   input.value = "";
@@ -698,6 +743,7 @@ el("btnClosest").addEventListener("click", openClosest);
 el("btnShare").addEventListener("click", doShare);
 el("btnGuess").addEventListener("click", submitGuess);
 el("guessInput").addEventListener("keydown", e => { if(e.key === "Enter") submitGuess(); });
+suggest.attach(el("guessInput"), el("suggList"));
 
 /* ================= Start ================= */
 (async function start(){

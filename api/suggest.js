@@ -5,7 +5,8 @@
    oder drosseln. Bei jedem Fehler antwortet die Funktion mit einer leeren Liste, das Spiel läuft dann
    einfach ohne Vorschläge weiter.
 
-   GET /api/suggest?q=gir
+   GET /api/suggest?q=gir                 (deutsch, für SELTENFUND)
+   GET /api/suggest?lang=en&q=gir         (englisch, für CONTEXTO)
        → {suggestions:["giraffe","girlitz",…]}
 
    Google liefert ganze Suchphrasen („giraffe größe“). Hier wird daraus nur das Wort vervollständigt,
@@ -18,7 +19,8 @@ const MIN_LEN = 2;
 const MAX_RESULTS = 6;
 const TIMEOUT_MS = 2500;
 
-const norm = s => s.toLocaleLowerCase("de-DE");
+const LANGS = { de:{ hl:"de", gl:"de" }, en:{ hl:"en", gl:"us" } };
+const norm = s => s.toLocaleLowerCase();
 
 // Phrasen von Google → Vervollständigungen des aktuell getippten Worts
 function completions(query, phrases){
@@ -53,15 +55,16 @@ async function readJson(r){
   return JSON.parse(text);
 }
 
-async function googleSuggest(query){
-  const params = new URLSearchParams({ client:"firefox", hl:"de", gl:"de", ie:"utf-8", oe:"utf-8", q:query });
+async function googleSuggest(query, lang){
+  const { hl, gl } = LANGS[lang];
+  const params = new URLSearchParams({ client:"firefox", hl, gl, ie:"utf-8", oe:"utf-8", q:query });
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try{
     const r = await fetch(`${GOOGLE}?${params}`, {
       signal:ctl.signal,
       headers:{ "User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0",
-                "Accept-Language":"de-DE,de;q=0.9" },
+                "Accept-Language":`${hl}-${gl.toUpperCase()},${hl};q=0.9` },
     });
     if(!r.ok) return null;
     const data = await readJson(r);
@@ -76,13 +79,14 @@ async function handler(req, res){
     res.setHeader("Allow", "GET");
     return res.status(405).json({ error:"Methode nicht erlaubt" });
   }
+  const lang = req.query && req.query.lang === "en" ? "en" : "de";
   const query = String((req.query && req.query.q) || "").replace(/\s+/g, " ").replace(/^\s+/, "").slice(0, MAX_LEN);
   if(query.trim().length < MIN_LEN){
     res.setHeader("Cache-Control", "public, max-age=86400");
     return res.status(200).json({ suggestions:[] });
   }
   try{
-    const phrases = await googleSuggest(query);
+    const phrases = await googleSuggest(query, lang);
     if(!phrases){
       res.setHeader("Cache-Control", "no-store");
       return res.status(200).json({ suggestions:[] });

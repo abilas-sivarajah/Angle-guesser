@@ -246,6 +246,7 @@
 
 <script src="/seltenfund/kategorien.js"></script>
 <script src="/seltenfund/logik.js"></script>
+<script src="/suggest.js"></script>
 <script>
 "use strict";
 
@@ -335,101 +336,11 @@ async function sendAnswer(promptId, entryId){
 }
 
 /* ================= Wortvorschläge =================
-   Vervollständigt das getippte Wort mit der Google-Autovervollständigung (über api/suggest.js).
-   ↑/↓ wählt aus und schreibt den Vorschlag ins Feld, Enter schickt ab, Esc schließt, Klick übernimmt.
-   Ohne Server oder wenn Google nicht antwortet, bleibt die Liste einfach zu. */
-const SUGGEST_API = "/api/suggest";
-const SUGGEST_MIN = 2, SUGGEST_DELAY = 180;
-const suggest = (() => {
-  let input = null, list = null, items = [], sel = -1, typed = "", timer = 0, seq = 0, ctl = null;
-  const cache = new Map();
-  const lc = s => s.toLocaleLowerCase("de-DE");
-  const clean = s => s.replace(/\s+/g, " ").replace(/^\s+/, "");
-  const cap = s => s.charAt(0).toLocaleUpperCase("de-DE") + s.slice(1);
-
-  function mark(){
-    if(!list) return;
-    [...list.children].forEach((li, i) => li.classList.toggle("on", i === sel));
-    if(sel >= 0) input.setAttribute("aria-activedescendant", `sugg${sel}`);
-    else input.removeAttribute("aria-activedescendant");
-  }
-  function close(){
-    seq++;
-    clearTimeout(timer);
-    if(ctl){ ctl.abort(); ctl = null; }
-    items = []; sel = -1;
-    if(list){ list.hidden = true; list.innerHTML = ""; }
-    if(input){ input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); }
-  }
-  function show(q, words){
-    if(!input || input.disabled || clean(input.value) !== q) return;
-    // Eingabe des Spielers behalten, nur den Rest anhängen
-    items = words.filter(w => lc(w).startsWith(lc(q)) && w.length > q.length)
-                 .map(w => cap(q + w.slice(q.length)));
-    sel = -1;
-    if(!items.length){ close(); return; }
-    list.innerHTML = items.map((w, i) =>
-      `<li role="option" id="sugg${i}" data-i="${i}"><b>${esc(w.slice(0, q.length))}</b>${esc(w.slice(q.length))}</li>`).join("");
-    list.hidden = false;
-    input.setAttribute("aria-expanded", "true");
-    mark();
-  }
-  async function load(q){
-    const key = lc(q);
-    if(cache.has(key)){ show(q, cache.get(key)); return; }
-    const my = ++seq;
-    if(ctl) ctl.abort();
-    ctl = new AbortController();
-    try{
-      const r = await fetch(`${SUGGEST_API}?q=${encodeURIComponent(q)}`, { signal:ctl.signal });
-      if(!r.ok) return;
-      const j = await r.json();
-      const words = Array.isArray(j && j.suggestions) ? j.suggestions.filter(w => typeof w === "string").slice(0, 6) : [];
-      cache.set(key, words);
-      if(my === seq) show(q, words);
-    }catch(e){ /* abgebrochen oder offline – dann eben keine Vorschläge */ }
-  }
-  function move(d){
-    if(!items.length) return;
-    sel += d;
-    if(sel < -1) sel = items.length - 1;
-    if(sel >= items.length) sel = -1;
-    input.value = sel === -1 ? typed : items[sel];
-    mark();
-  }
-  function pick(i){
-    input.value = items[i];
-    typed = input.value;
-    close();
-    input.focus({ preventScroll:true });
-  }
-  function onInput(){
-    typed = input.value;
-    const q = clean(typed);
-    close();
-    if(q.trim().length < SUGGEST_MIN) return;
-    timer = setTimeout(() => load(q), SUGGEST_DELAY);
-  }
-  function onKey(e){
-    if(list.hidden) return;
-    if(e.key === "ArrowDown"){ e.preventDefault(); move(1); }
-    else if(e.key === "ArrowUp"){ e.preventDefault(); move(-1); }
-    else if(e.key === "Escape"){ e.preventDefault(); input.value = typed; close(); }
-  }
-  function attach(inp, ul){
-    close();
-    input = inp; list = ul; typed = inp.value;
-    input.addEventListener("input", onInput);
-    input.addEventListener("keydown", onKey);
-    input.addEventListener("blur", () => setTimeout(() => { if(document.activeElement !== input) close(); }, 150));
-    list.addEventListener("mousedown", e => e.preventDefault());   // Fokus im Feld lassen
-    list.addEventListener("click", e => {
-      const li = e.target.closest("li");
-      if(li) pick(Number(li.dataset.i));
-    });
-  }
-  return { attach, close };
-})();
+   Google-Autovervollständigung über /suggest.js und api/suggest.js; Wörter mit großem Anfangsbuchstaben. */
+const suggest = createSuggest({
+  lang:"de",
+  format:(q, w) => { const s = q + w.slice(q.length); return s.charAt(0).toLocaleUpperCase("de-DE") + s.slice(1); },
+});
 
 /* ================= Spielzustand =================
    answers[i]: {input, entryId, name, points, same, others, real, skipped} */

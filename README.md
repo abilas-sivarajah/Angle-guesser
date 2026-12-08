@@ -158,6 +158,14 @@ contexto/tools/secret_words_en.txt Lösungswörter, Zeile n = Spiel #n
 - **Tagesrätsel**: Spiel #1 ist der 28.09.2026, danach eins pro Tag (`EPOCH` in `contexto/index.html`).
   Die 535 Lösungswörter reichen bis März 2028; danach beginnt die Liste von vorn.
 
+### Wortvorschläge
+
+Wie bei SELTENFUND (`/suggest.js` + `api/suggest.js`), aber mit englischen Google-Vorschlägen (`?lang=en`).
+Im Browser wird jeder Vorschlag mit `vocab.json` abgeglichen: Es erscheinen nur Wörter, die das Spiel kennt –
+keine Eigennamen wie „PlayStation“, keine Stoppwörter, nichts schon Geratenes, Beugungsformen nur einmal. Fehlen
+Vorschläge (Google sperrt, lokal mit `npx serve .`), füllt der Wortschatz selbst auf, häufigste Wörter zuerst.
+Das Lösungswort verraten die Vorschläge nicht – weder Google noch die Liste kennen es.
+
 ### Daten neu erzeugen
 
 ```bash
@@ -209,7 +217,8 @@ seltenfund/tools/ki-funde.mjs von der KI angenommene Wörter auflisten (zum Übe
 api/seltenfund.js             optionale Vercel Function: zählt Antworten in Upstash Redis, KI-Prüfung
 api/_ki.js                    KI-Anbindung (Gemini, Groq als Ersatz) – kein eigener Endpunkt
 api/_redis.js                 Redis-Zugang (Upstash REST oder REDIS_URL) – kein eigener Endpunkt
-api/suggest.js                Wortvorschläge beim Tippen über die Google-Autovervollständigung
+api/suggest.js                Wortvorschläge beim Tippen über die Google-Autovervollständigung (auch CONTEXTO)
+suggest.js                    Vorschlagsliste unter dem Eingabefeld (gemeinsam mit CONTEXTO)
 ```
 
 - **Antworten erkennen**: Groß-/Kleinschreibung, Artikel („der Hund“), ä/ae/a, ß/ss, Bindestriche und
@@ -284,8 +293,8 @@ an Google bzw. Groq; in der kostenlosen Stufe können Anbieter sie zur Verbesser
 ### Wortvorschläge beim Tippen
 
 Ab zwei Buchstaben zeigt das Eingabefeld bis zu sechs Vervollständigungen des gerade getippten Worts
-(↑/↓ wählen, Enter schickt ab, Esc schließt, Klick übernimmt). Sie kommen von der **Google-Autovervollständigung**:
-`api/suggest.js` fragt `suggestqueries.google.com` (der Browser darf das wegen CORS nicht direkt) und macht aus
+(↑/↓ wählen, Enter schickt ab, Esc schließt, Klick übernimmt). Das Dropdown steckt in `/suggest.js` (auch von
+CONTEXTO genutzt). Die Wörter kommen von der **Google-Autovervollständigung**: `api/suggest.js` fragt `suggestqueries.google.com` (der Browser darf das wegen CORS nicht direkt) und macht aus
 Googles Suchphrasen („giraffe größe“) nur das vervollständigte Wort („Giraffe“). Gleiche Anfragen liefert der
 Vercel-Cache einen Tag lang, ohne Google erneut zu fragen.
 
