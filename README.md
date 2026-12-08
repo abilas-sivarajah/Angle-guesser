@@ -208,6 +208,7 @@ seltenfund/tools/wikidata.mjs Antwortlisten aus Wikidata ziehen
 seltenfund/tools/ki-funde.mjs von der KI angenommene Wörter auflisten (zum Übernehmen in die Listen)
 api/seltenfund.js             optionale Vercel Function: zählt Antworten in Upstash Redis, KI-Prüfung
 api/_ki.js                    KI-Anbindung (Gemini, Groq als Ersatz) – kein eigener Endpunkt
+api/_redis.js                 Redis-Zugang (Upstash REST oder REDIS_URL) – kein eigener Endpunkt
 ```
 
 - **Antworten erkennen**: Groß-/Kleinschreibung, Artikel („der Hund“), ä/ae/a, ß/ss, Bindestriche und
@@ -229,9 +230,13 @@ Ohne Datenbank läuft SELTENFUND komplett im Browser und rechnet nur mit der Sch
 `npx serve .`. Für echte Häufigkeiten:
 
 1. Im Vercel-Projekt unter **Storage** (oder im [Marketplace](https://vercel.com/marketplace?category=storage&search=redis))
-   **Upstash Redis** anlegen und mit dem Projekt verbinden. Der kostenlose Tarif reicht.
-2. Die Integration setzt `KV_REST_API_URL` und `KV_REST_API_TOKEN` (alternativ gehen
-   `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`).
+   eine Redis-Datenbank anlegen und mit dem Projekt verbinden. Beide kostenlosen Angebote funktionieren:
+   - **Redis** (offiziell, setzt `REDIS_URL`) – Achtung: Im Free-Tarif ohne Persistenz, bei einem Neustart der
+     Datenbank können Zähler und KI-Urteile verloren gehen.
+   - **Upstash for Redis** (setzt `KV_REST_API_URL` und `KV_REST_API_TOKEN`; alternativ
+     `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`, z. B. bei einer Datenbank direkt von upstash.com).
+   Die Verbindung steckt in `api/_redis.js` und braucht keine npm-Pakete.
+2. Region der Datenbank am besten Frankfurt (`fra1`) – dort laufen laut `vercel.json` auch die Funktionen.
 3. Neu deployen. Ob es läuft: `/api/seltenfund?ids=tiere` zeigt dann `"configured":true`.
 
 Gespeichert werden nur Zählerstände pro Aufgabe und Antwort sowie eine zufällige Geräte-Kennung (3 Tage), damit

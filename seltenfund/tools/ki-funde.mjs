@@ -2,7 +2,7 @@
 /* SELTENFUND – von der KI angenommene (oder abgelehnte) Antworten aus Redis auflisten,
    damit gute Funde in kategorien.js übernommen werden können.
 
-   Zugangsdaten wie in Vercel: KV_REST_API_URL und KV_REST_API_TOKEN
+   Zugangsdaten wie in Vercel: REDIS_URL oder KV_REST_API_URL + KV_REST_API_TOKEN
    (z. B. mit `vercel env pull .env.local`, dann `node --env-file=.env.local seltenfund/tools/ki-funde.mjs`).
 
    Aufruf:
@@ -14,22 +14,15 @@
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const KATEGORIEN = require("../kategorien.js");
+const { redisConfig, pipeline:run } = require("../../api/_redis.js");
 
-const url = (process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || "").replace(/\/+$/, "");
-const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-if(!url || !token){
-  console.error("KV_REST_API_URL und KV_REST_API_TOKEN fehlen (siehe Kommentar oben im Skript).");
+const cfg = redisConfig();
+if(!cfg){
+  console.error("REDIS_URL bzw. KV_REST_API_URL + KV_REST_API_TOKEN fehlen (siehe Kommentar oben im Skript).");
   process.exit(1);
 }
 const wantNo = process.argv.includes("--nein");
-
-async function pipeline(commands){
-  const r = await fetch(url + "/pipeline", {
-    method:"POST", headers:{ Authorization:`Bearer ${token}`, "Content-Type":"application/json" }, body:JSON.stringify(commands),
-  });
-  if(!r.ok) throw new Error(`Redis HTTP ${r.status}`);
-  return (await r.json()).map(x => { if(x.error) throw new Error(x.error); return x.result; });
-}
+const pipeline = commands => run(cfg, commands);
 const pairs = flat => { const out = []; for(let i = 0; i + 1 < (flat || []).length; i += 2) out.push([flat[i], flat[i + 1]]); return out; };
 
 // Nennungen einer KI-Antwort über alle Aufgaben der Kategorie (Basis + Buchstaben) summieren

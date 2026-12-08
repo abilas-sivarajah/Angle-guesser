@@ -4,8 +4,8 @@
    entsteht statt aus der Startschätzung. Ohne Datenbank antwortet sie nur {configured:false},
    und das Spiel rechnet weiter mit der Schätzung – es funktioniert also auch ganz ohne.
 
-   Datenbank: Upstash Redis (Vercel Marketplace). Die Integration setzt KV_REST_API_URL und
-   KV_REST_API_TOKEN; alternativ gehen UPSTASH_REDIS_REST_URL und UPSTASH_REDIS_REST_TOKEN.
+   Datenbank: Upstash Redis (KV_REST_API_URL + KV_REST_API_TOKEN bzw. UPSTASH_REDIS_REST_URL/_TOKEN)
+   oder „Redis“ aus dem Vercel Marketplace (REDIS_URL) – siehe api/_redis.js.
 
    GET  /api/seltenfund?ids=tiere,farben-B
         → {configured, stats:{<id>:{total, counts:{<antwort-id>:n}}}}
@@ -26,6 +26,7 @@
 const KATEGORIEN = require("../seltenfund/kategorien.js");
 const createSeltenfund = require("../seltenfund/logik.js");
 const KI = require("./_ki.js");
+const { redisConfig, pipeline } = require("./_redis.js");
 const SF = createSeltenfund(KATEGORIEN);
 
 const TOTAL_FIELD = "_total";
@@ -33,27 +34,6 @@ const SEEN_TTL = 3 * 86400;     // Sekunden
 const MAX_IDS = 10;
 const KI_PRO_GERAET = 30;       // KI-Prüfungen pro Gerät und Tag
 const KI_TAGESLIMIT = () => Number(process.env.KI_TAGESLIMIT) || 800;
-
-function redisConfig(){
-  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-  return url && token ? { url:url.replace(/\/+$/, ""), token } : null;
-}
-
-// mehrere Redis-Befehle in einer Anfrage über die Upstash-REST-API
-async function pipeline(cfg, commands){
-  const r = await fetch(cfg.url + "/pipeline", {
-    method:"POST",
-    headers:{ Authorization:`Bearer ${cfg.token}`, "Content-Type":"application/json" },
-    body:JSON.stringify(commands),
-  });
-  if(!r.ok) throw new Error(`Redis HTTP ${r.status}`);
-  const out = await r.json();
-  return out.map(x => {
-    if(x && x.error) throw new Error(`Redis: ${x.error}`);
-    return x ? x.result : null;
-  });
-}
 
 // HGETALL liefert [feld, wert, feld, wert, …]
 function toStats(flat){
