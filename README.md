@@ -1,6 +1,7 @@
 # Tägliche Rätsel
 
-Vierzehn kleine tägliche Rätsel als statische Website – keine Build-Tools, kein Server-Code.
+Fünfzehn kleine tägliche Rätsel als statische Website – keine Build-Tools, kein Server-Code
+(einzige Ausnahme: eine optionale Funktion für SELTENFUND, siehe unten).
 Jedes Spiel steckt in einem eigenen Ordner und ist eine einzelne HTML-Datei.
 
 | Pfad | Spiel | Kurz |
@@ -8,6 +9,7 @@ Jedes Spiel steckt in einem eigenen Ordner und ist eine einzelne HTML-Datei.
 | `/` | Startseite | alle Spiele mit dem heutigen Spielstand |
 | `/fuenf` | FÜNF | Wort mit 5 Buchstaben in 6 Versuchen (wie Wordle, deutsch) |
 | `/verbindungen` | VERBINDUNGEN | 16 Begriffe in 4 Gruppen sortieren (wie Connections, deutsch) |
+| `/seltenfund` | SELTENFUND | 7 Aufgaben wie „Nenne ein Tier“ – je seltener die Antwort, desto mehr Punkte |
 | `/contexto` | CONTEXTO | geheimes Wort über seine Bedeutung finden (englisch) |
 | `/ziffern` | ZIFFERN | Zielzahl mit + − × ÷ erreichen, 3 Runden (wie Digits) |
 | `/sudoku` | SUDOKU | tägliches Sudoku, Übungsmodus in 3 Stufen |
@@ -65,6 +67,8 @@ Ein Doppelklick auf eine HTML-Datei reicht nicht: Über `file://` funktionieren 
 ## Auf Vercel deployen
 
 Das Projekt ist ein reines Static Site – kein Build-Step nötig. `vercel.json` ist bereits konfiguriert.
+Die einzige Server-Funktion (`api/seltenfund.js`) erkennt Vercel von selbst; ohne Datenbank bleibt sie
+untätig (siehe SELTENFUND).
 
 ### Variante A: Vercel CLI (schnellster Weg)
 
@@ -106,6 +110,8 @@ favicon.svg    Logo der Startseite
 fuenf/words.js Wortlisten für FÜNF (erzeugt)
 contexto/data/ Ranglisten für CONTEXTO (erzeugt)
 geo/data/      Karten, Länder, Umrisse und Orte für die Geo-Spiele (erzeugt)
+seltenfund/    Kategorien (kategorien.js) und gemeinsame Logik (logik.js) für SELTENFUND
+api/           optionale Vercel Function für SELTENFUND (echte Antwort-Häufigkeiten)
 geo/lib/       d3 und topojson-client für die Geo-Spiele
 */tools/       Skripte, die diese Daten erzeugen
 vercel.json    Static-Hosting-Konfiguration (cleanUrls, Cache-Header)
@@ -186,6 +192,61 @@ Die 30 Rätsel stehen als `PUZZLES` direkt in `verbindungen/index.html` – je R
 um die Ecke gedacht: `["Name", "Begriff", "Begriff", "Begriff", "Begriff"]`. Ein `|` im Begriff markiert,
 wo er im Feld umbrechen darf (`"Rumpel|stilzchen"`). Nach 30 Tagen (ab 28.10.2026) wiederholen sie sich –
 neue Rätsel einfach hinten anhängen. Jedes Rätsel muss genau eine Aufteilung haben, die ganz aufgeht.
+
+## SELTENFUND – `/seltenfund`
+
+Sieben Aufgaben am Tag aus sieben Kategorien – „Nenne ein Tier“, „Nenne eine Farbe mit B“ … Pro Aufgabe
+zählt eine gültige Antwort, und **je seltener sie ist, desto mehr Punkte** gibt es (1–100). Häufige Antworten
+wie „Hund“ bringen wenig. Fünf Stufen: Gewöhnlich, Ungewöhnlich, Selten, Episch, Legendär. Drei ungültige
+Versuche pro Aufgabe, Passen ist möglich. Übungsmodus, Statistik, Teilen als Emoji-Grid.
+
+```
+seltenfund/index.html         Spiel
+seltenfund/kategorien.js      15 Kategorien mit gültigen Antworten und Aliasen (Browser + Node)
+seltenfund/logik.js           Antworten erkennen, Tagesaufgaben, Seltenheit und Punkte (Browser + Node)
+seltenfund/tools/wikidata.mjs Antwortlisten aus Wikidata ziehen
+api/seltenfund.js             optionale Vercel Function: zählt Antworten in Upstash Redis
+```
+
+- **Antworten erkennen**: Groß-/Kleinschreibung, Artikel („der Hund“), ä/ae/a, ß/ss, Bindestriche und
+  Leerzeichen sind egal; Mehrzahl und weibliche Formen werden meist erkannt („Tulpen“, „Lehrerin“),
+  kleine Tippfehler ab fünf Buchstaben auch. Aliase stehen mit `|` in der Liste („Orange|Apfelsine“) und zählen
+  als dieselbe Antwort.
+- **Tagesaufgaben**: aus dem Datum abgeleitet, sieben verschiedene Kategorien, etwa 60 % mit Anfangsbuchstaben.
+  Einen Buchstaben gibt es nur, wenn mindestens acht Antworten dazu passen.
+- **Seltenheit**: Anteil der Spieler, die bei dieser Aufgabe dasselbe genannt haben – über alle Tage hinweg.
+  Punkte = 100 · ln(1/Anteil) / ln(1000), also 100 ab „1 von 1000“. Solange es wenige Antworten gibt, mischt
+  `logik.js` eine **Schätzung** hinzu: Die Reihenfolge in `kategorien.js` (häufigste zuerst) wird als
+  Zipf-Verteilung gelesen und zählt wie 20 Stimmen. Mit jeder echten Antwort verliert die Schätzung an Gewicht;
+  echte Prozente zeigt das Spiel ab 20 anderen Antworten. Die Stellschrauben stehen oben in `logik.js`.
+
+### Echte Zahlen einschalten (optional)
+
+Ohne Datenbank läuft SELTENFUND komplett im Browser und rechnet nur mit der Schätzung – auch lokal mit
+`npx serve .`. Für echte Häufigkeiten:
+
+1. Im Vercel-Projekt unter **Storage** (oder im [Marketplace](https://vercel.com/marketplace?category=storage&search=redis))
+   **Upstash Redis** anlegen und mit dem Projekt verbinden. Der kostenlose Tarif reicht.
+2. Die Integration setzt `KV_REST_API_URL` und `KV_REST_API_TOKEN` (alternativ gehen
+   `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`).
+3. Neu deployen. Ob es läuft: `/api/seltenfund?ids=tiere` zeigt dann `"configured":true`.
+
+Gespeichert werden nur Zählerstände pro Aufgabe und Antwort sowie eine zufällige Geräte-Kennung (3 Tage), damit
+jedes Gerät pro Tag und Aufgabe nur einmal zählt. Namen oder IP-Adressen speichert die Funktion nicht. Einen
+echten Schutz gegen gezieltes Fälschen gibt es nicht – für ein Freizeitspiel reicht das.
+
+### Kategorien pflegen
+
+Neue Antworten in `kategorien.js` passend zu ihrer Bekanntheit einsortieren (nicht vorne), damit die Schätzung
+stimmt. Eine neue Kategorie braucht `id` (bleibt fest, steckt in den Zählern), `emoji`, `noun` („ein Tier“,
+„eine Farbe“, „einen Beruf“) und `items`. Größere Listen holt das Skript aus Wikidata, sortiert nach der Zahl der
+Wikipedia-Sprachversionen:
+
+```bash
+node seltenfund/tools/wikidata.mjs Q34379 --modus beides   # Musikinstrumente
+```
+
+Die Ausgabe ist ein Vorschlag zum Durchsehen. Wikidata-Daten stehen unter CC0.
 
 ## ZIFFERN – `/ziffern`
 
